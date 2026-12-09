@@ -8,26 +8,77 @@
 </head><body><div class="w" id="w">⏳ กำลังโหลดข้อมูลปึก…</div>
 <!-- qr5: QR ปึกสำนวน → หน้านี้ดึงหน้าเว็บแอป ak13 แบบไม่ส่งคุกกี้/บัญชี Google (credentials:'omit')
      = มือถือที่ล็อกอิน Google เปิดได้ (เปิดลิงก์ script.google.com ตรง ๆ จะขึ้น "ไม่สามารถเปิดไฟล์ได้ในเวลานี้")
-     ?f=<รหัสปึก> · ?fs=<ตู้.ชั้น.ช่อง> · ?d=<รหัส deployment>
+     ?f=<รหัสปึก> · ?fs=<ตู้.ชั้น.ช่อง> · ?fc=<รหัสปึก|เลขรับ> (ทั้งคดี) · ?d=<รหัส deployment>
   qr7 (10 พ.ย. 69): รหัส deployment ไม่ต้องแก้ในไฟล์นี้อีก —
      • QR ที่พิมพ์ใหม่พก &d= มาเอง (main ใส่ให้จากสูตรเว็บแอปสด)
      • QR เก่าที่ไม่มี &d= → ดึงไฟล์ d.txt (รหัสล่าสุด · deploy.ps1 อัปเดตให้เองเมื่อสร้าง deployment ใหม่)
-     • ดึง d.txt ไม่ได้ → ใช้ค่าสำรอง DEFAULT_D (ตัวหลักปัจจุบัน) -->
+     • ดึง d.txt ไม่ได้ → ใช้ค่าสำรอง DEFAULT_D (ตัวหลักปัจจุบัน)
+  qr8 (14 พ.ย. 69): มือถือบางตัว (Brave ฯลฯ) ขึ้น "Failed to fetch" → ลอง fetch ซ้ำ + ช่องทางสำรอง JSONP (<script> ไม่ติด CORS)
+     · ทั้งหน้าข้อมูล (j=1&cb=) และปุ่มยืม/คืน/ย้าย (j=2&fn=&args=&cb=) · QR เก่า/ใหม่ใช้ไฟล์นี้ตัวเดียวกัน -->
 <script>
 (function () {
   var DEFAULT_D = 'AKfycbyX-weNHesIKYV9M9t7OS4bqVba1P20mK5qo5xalSV9pgmauR_Kj_RQsoCVP-bZ__8f';
   var RE = /^[A-Za-z0-9_-]{20,}$/;
   var q = new URLSearchParams(location.search), d = q.get('d');
   var w = document.getElementById('w');
+  /* ตัวส่งข้อมูล 2 ช่องทาง: fetch (ปกติ) → JSONP ผ่าน <script> (สำรอง · ไม่ติด CORS/ตัวบล็อกของเบราว์เซอร์) */
+  function jsonp(url, ms) {
+    return new Promise(function (ok, ng) {
+      var cb = '__qr' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), s = document.createElement('script'), t;
+      function done() { clearTimeout(t); try { delete window[cb]; } catch (e) { window[cb] = undefined; } if (s.parentNode) s.parentNode.removeChild(s); }
+      window[cb] = function (o) { done(); ok(o); };
+      s.onerror = function () { done(); ng(new Error('script โหลดไม่ได้')); };
+      t = setTimeout(function () { done(); ng(new Error('script หมดเวลา')); }, ms || 40000);
+      s.async = true; s.referrerPolicy = 'no-referrer'; s.src = url + '&cb=' + cb;
+      document.head.appendChild(s);
+    });
+  }
+  function viaFetch(url, opt) {
+    return fetch(url, opt).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  /* ลองตามลำดับ: fetch → JSONP → fetch → JSONP · คืนผลตัวแรกที่ได้ · ล้มหมด = รวมสาเหตุ */
+  function tryAll(steps, onRetry) {
+    var errs = [], i = 0;
+    function next() {
+      if (i >= steps.length) return Promise.reject(new Error(errs.join(' | ')));
+      var st = steps[i++];
+      return st().catch(function (e) { errs.push(String(e && e.message || e)); if (onRetry) onRetry(i); return wait(i === 1 ? 300 : 1200).then(next); });
+    }
+    return next();
+  }
   function go(D) {
     var EXEC = 'https://script.google.com/macros/s/' + D + '/exec';
-    var k = q.has('fs') ? 'fs' : 'f', v = q.get(k) || '';
+    var k = q.has('fs') ? 'fs' : q.has('fc') ? 'fc' : 'f', v = q.get(k) || '';
     function fail(m) {
       w.innerHTML = '⚠️ โหลดไม่ได้: ' + String(m).replace(/[<>&]/g, '') +
-        '<br><br><a href="' + location.href.replace(/"/g, '') + '">ลองใหม่</a> · <a href="' + EXEC + '?' + k + '=' + encodeURIComponent(v) + '">เปิดแบบเดิม (แท็บไม่ระบุตัวตน)</a>';
+        '<br><br><a href="' + location.href.replace(/"/g, '') + '">ลองใหม่</a> · <a href="' + EXEC + '?' + k + '=' + encodeURIComponent(v) + '">เปิดแบบเดิม (แท็บไม่ระบุตัวตน)</a>' +
+        '<div style="margin-top:14px;font-size:13px;color:#888">' + (navigator.onLine === false ? 'ตอนนี้ไม่มีอินเทอร์เน็ต · ' : '') + 'ถ้ายังไม่ได้ ลองปิดโล่ป้องกัน (Shields/ตัวบล็อกโฆษณา) ของเบราว์เซอร์สำหรับหน้านี้ หรือเปิดด้วย Chrome</div>';
     }
-    /* google.script.run จำลอง → POST ไปเว็บแอป (ไม่ส่งคุกกี้) */
+    /* google.script.run จำลอง → POST ไปเว็บแอป (ไม่ส่งคุกกี้) · POST ไม่ได้ → JSONP แบบ GET (qr8) */
     var SHIM = '(' + function (EXEC) {
+      function jsonp(url, ms) {
+        return new Promise(function (ok, ng) {
+          var cb = '__qa' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), s = document.createElement('script'), t;
+          function done() { clearTimeout(t); try { delete window[cb]; } catch (e) { window[cb] = undefined; } if (s.parentNode) s.parentNode.removeChild(s); }
+          window[cb] = function (o) { done(); ok(o); };
+          s.onerror = function () { done(); ng(new Error('script โหลดไม่ได้')); };
+          t = setTimeout(function () { done(); ng(new Error('script หมดเวลา')); }, ms || 40000);
+          s.async = true; s.referrerPolicy = 'no-referrer'; s.src = url + '&cb=' + cb;
+          document.head.appendChild(s);
+        });
+      }
+      function call(fn, args) {
+        var body = JSON.stringify({ fn: fn, args: args });
+        return fetch(EXEC, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body })
+          .then(function (r) { return r.json(); })
+          .catch(function (e) {
+            /* fetch ล้ม (เครือข่าย/CORS/ตัวบล็อก) = คำสั่งยังไม่ถึงเซิร์ฟเวอร์ → ส่งซ้ำทาง JSONP ได้ปลอดภัย */
+            var u = EXEC + '?j=2&fn=' + encodeURIComponent(fn) + '&args=' + encodeURIComponent(JSON.stringify(args));
+            if (u.length > 7500) throw e;
+            return jsonp(u);
+          });
+      }
       function mk(ok, ng) {
         var o = {
           withSuccessHandler: function (f) { return mk(f, ng); },
@@ -36,8 +87,7 @@
         ['ak13FrView', 'ak13FrAct', 'ak13FrCheck'].forEach(function (fn) {
           o[fn] = function () {
             var args = Array.prototype.slice.call(arguments);
-            fetch(EXEC, { method: 'POST', credentials: 'omit', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: fn, args: args }) })
-              .then(function (r) { return r.json(); })
+            call(fn, args)
               .then(function (x) { if (x && x.ok) { if (ok) ok(x.r); } else throw new Error(x && x.err || 'ผิดพลาด'); })
               .catch(function (e) { if (ng) ng(e instanceof Error ? e : new Error(String(e))); });
           };
@@ -46,8 +96,14 @@
       }
       window.google = { script: { run: mk(null, null) } };
     }.toString() + ')(' + JSON.stringify(EXEC) + ');';
-    fetch(EXEC + '?' + k + '=' + encodeURIComponent(v) + '&j=1', { credentials: 'omit', redirect: 'follow' })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    var base = EXEC + '?' + k + '=' + encodeURIComponent(v) + '&j=1';
+    w.textContent = '⏳ กำลังโหลดข้อมูลปึก…';
+    tryAll([
+      function () { return viaFetch(base, { credentials: 'omit', redirect: 'follow' }); },
+      function () { return jsonp(base); },
+      function () { return viaFetch(base, { credentials: 'omit', redirect: 'follow', cache: 'no-store' }); },
+      function () { return jsonp(base); }
+    ], function (n) { if (n >= 1) w.textContent = '⏳ กำลังลองอีกครั้ง (' + n + '/3)…'; })
       .then(function (o) {
         if (!o || o.err || !o.html) throw new Error(o && o.err || 'ไม่มีข้อมูล');
         var h = o.html.replace('<div id="app">', '<script>' + SHIM + '<\/script><div id="app">');

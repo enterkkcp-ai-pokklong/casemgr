@@ -13,21 +13,42 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
 </style></head><body>
 <!-- หน้าคั่นกัน /u/1: เปิดเว็บแอป Apps Script ใน iframe แบบไม่ส่งคุกกี้ Google (credentialless)
      → Google ไม่แทรก /u/1 แม้เบราว์เซอร์ล็อกอินหลายบัญชี
-     ใช้ได้ 2 แบบ:  ?x=<ลิงก์ .../exec?...>  หรือ  ?t=<โทเค็น>&... (เปิดเว็บแอปหลัก)
-     รับเฉพาะลิงก์ script.google.com/macros/.../exec เท่านั้น (กันถูกใช้เป็นตัวเปลี่ยนเส้นทาง) -->
+     ใช้ได้ 3 แบบ:
+       ?x=<ลิงก์ .../exec?...>  เปิด GAS URL ที่ระบุ
+       ?t=<โทเค็น>&...          เปิดเว็บแอปหลัก (GAS)
+       ?w=<worker URL>          เปิดหน้า static arch3 (เช่น http://localhost:3721/web/)
+     ?x= ที่เป็นหน้าเจ้าของ อ.ก.13 (case/dr/drr/nt) = เปิดตรงทั้งหน้า ไม่ใส่ iframe (lk2)
+     ?x= ที่เป็นหน้าปึก อ.ก.13 (?f/?fs/?fc) = ส่งต่อไป qr.html (fetch ไม่ส่งคุกกี้ + JSONP สำรอง = เปิดได้ทุกที่/ทุกเครื่อง) (lk4)
+     รับเฉพาะลิงก์ script.google.com และ worker URL ที่ขึ้น http://localhost หรือ https://*.ts.net เท่านั้น -->
 <script>
 (function(){
+  var AK13='AKfycbyX-weNHesIKYV9M9t7OS4bqVba1P20mK5qo5xalSV9pgmauR_Kj_RQsoCVP-bZ__8f';   /* รหัสเว็บแอป อ.ก.13 (ตรงกับ d.txt/qr.html) */
   var MAIN='https://script.google.com/macros/s/AKfycbxicVYZH2fkm2VKS5kiNHXLm8Heoy5IhiO9tP9g9xF7AAm4M3PfUWApSK4HbwiaRGR2/exec';
   var RX=/^https:\/\/script\.google\.com\/macros\/(u\/\d+\/)?s\/[A-Za-z0-9_-]+\/exec(\?[^#\s]*)?$/;
-  var q=new URLSearchParams(location.search), x=q.get('x');
+  var RW=/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/|^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net\//;
+  var q=new URLSearchParams(location.search), x=q.get('x'), w=q.get('w');
   var src;
-  if(x){
+  if(w){
+    if(!RW.test(w)){document.body.innerHTML='<p class="msg">URL ไม่ถูกต้อง</p>';return;}
+    src=w;
+  } else if(x){
     if(!RX.test(x)){document.body.innerHTML='<p class="msg">ลิงก์ไม่ถูกต้อง</p>';return;}
     src=x.replace(/\/macros\/u\/\d+\//,'/macros/');
+    /* lk2 (6 ธ.ค. 69): หน้าเจ้าของ อ.ก.13 (?case= ?dr= ?drr= ?nt=) ต้องใช้คุกกี้บัญชีเจ้าของ + ไม่ยอมให้ฝัง iframe
+       → เปิดตรงทั้งหน้า (เดิม iframe credentialless = หน้าเศร้า) · ลิงก์เก่าที่ส่งไปแล้วก็หายเสีย */
+    if(/\/exec\?(?:[^#]*&)?(?:case|drr?|nt)=/.test(src)){location.replace(src);return;}
+    /* lk3 (8 ธ.ค. 69): หน้าแรก อ.ก.13 (ไม่มี ?case=) ก็เป็นหน้าเจ้าของ → ลิงก์ อ.ก.13 ที่ไม่ใช่หน้าปึก QR (f fs fc j cb fn) เปิดตรงทั้งหน้า */
+    if(src.indexOf('/s/'+AK13+'/exec')>0&&!/[?&](?:f|fs|fc|j|cb|fn)=/.test(src)){location.replace(src);return;}
+    /* lk4 (8 ธ.ค. 69): หน้าปึก อ.ก.13 (?f/?fs/?fc) → qr.html (fetch ไม่ส่งคุกกี้ + JSONP สำรอง = เปิดได้ทุกที่/ทุกเครื่อง) */
+    var fmLk4=/[?&](fs|fc|f)=([^&#]*)/.exec(src);
+    if(src.indexOf('/s/'+AK13+'/exec')>0&&fmLk4){
+      var dLk4=/[?&]d=([A-Za-z0-9_-]+)/.exec(src);
+      location.replace(location.href.replace(/[?#].*/,'').replace(/index\.html$/,'')+'qr.html?'+fmLk4[1]+'='+fmLk4[2]+(dLk4?'&d='+dLk4[1]:''));
+      return;
+    }
   } else src=MAIN+(location.search||'');
   var f=document.createElement('iframe');
-  f.setAttribute('credentialless','');
-  f.setAttribute('referrerpolicy','no-referrer');
+  if(!w){f.setAttribute('credentialless','');f.setAttribute('referrerpolicy','no-referrer');}
   f.setAttribute('allow','clipboard-write; clipboard-read; geolocation');
   f.src=src;document.body.appendChild(f);
   var a=document.createElement('a');a.id='fb';a.href=src;a.target='_blank';a.rel='noreferrer noopener';
