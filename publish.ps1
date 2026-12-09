@@ -13,7 +13,8 @@ $PSNativeCommandUseErrorActionPreference = $false
 function Need($what) { if ($LASTEXITCODE -ne 0) { Write-Host "❌ $what ล้ม (exit $LASTEXITCODE) — หยุด" -ForegroundColor Red; exit 1 } }
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Write-Host "❌ ไม่พบ gh (GitHub CLI) — ติดตั้ง: winget install GitHub.cli" -ForegroundColor Red; exit 1 }
 $src = $PSScriptRoot
-gh auth status *> $null
+# pb2: ตรวจด้วย gh api user (gh auth status คืน 1 เมื่อมีบัญชีอื่นที่หมดอายุค้างอยู่ แม้บัญชีที่ใช้งานปกติ → เดิมเด้งหน้าล็อกอินเปล่า ๆ)
+gh api user --jq .login *> $null
 if ($LASTEXITCODE -ne 0 -or $New) { gh auth login --web --git-protocol https; Need 'gh auth login' }
 $u = "$(gh api user --jq .login 2>$null)".Trim(); Need 'gh api user'
 Write-Host "บัญชี GitHub: $u · ปลายทาง: $Owner/casemgr"
